@@ -2,11 +2,13 @@
 # ==========================================
 # PREDICTIVE MAINTENANCE AI
 # Machine Failure Prediction Application
+# XGBoost + RFE + Streamlit
 # ==========================================
 
 import streamlit as st
 import pandas as pd
 import joblib
+import os
 
 # ------------------------------------------
 # 1. Page Configuration
@@ -19,14 +21,29 @@ st.set_page_config(
 )
 
 # ------------------------------------------
-# 2. Load Trained ML Model
+# 2. Load Trained XGBoost Model
 # ------------------------------------------
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+MODEL_PATH = os.path.join(
+    BASE_DIR,
+    "machine_failure_model.pkl"
+)
 
 @st.cache_resource
 def load_model():
-    return joblib.load("model.pkl")
 
-model = load_model()
+    package = joblib.load(MODEL_PATH)
+
+    model = package["model"]
+    selected_features = package["selected_features"]
+
+    return model, selected_features
+
+
+model, selected_features = load_model()
+
 
 # ------------------------------------------
 # 3. Application Header
@@ -40,10 +57,11 @@ st.markdown(
 
 st.write(
     "Monitor machine parameters and predict potential "
-    "equipment failures using Machine Learning."
+    "equipment failures using XGBoost Machine Learning."
 )
 
 st.divider()
+
 
 # ------------------------------------------
 # 4. Machine Parameters
@@ -94,94 +112,125 @@ with col2:
 
 st.divider()
 
+
 # ------------------------------------------
-# 5. Prediction
+# 5. Machine Failure Prediction
 # ------------------------------------------
 
-if st.button("🔍 Predict Machine Failure", use_container_width=True):
+if st.button(
+    "🔍 Predict Machine Failure",
+    use_container_width=True
+):
 
-    # Prepare input data in training column order
+    try:
 
-    input_data = pd.DataFrame(
-        [[
-            air_temp,
-            process_temp,
-            rpm,
-            torque,
-            tool_wear
-        ]],
-        columns=[
-            "Air temperature [K]",
-            "Process temperature [K]",
-            "Rotational speed [rpm]",
-            "Torque [Nm]",
-            "Tool wear [min]"
-        ]
-    )
+        # Prepare all machine parameters
 
-    # Predict failure
-    prediction = model.predict(input_data)[0]
-
-    # Calculate failure probability
-    probability = model.predict_proba(input_data)[0][1]
-
-    failure_percentage = probability * 100
-
-    st.subheader("Prediction Results")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.metric(
-            "Failure Probability",
-            f"{failure_percentage:.2f}%"
+        input_data = pd.DataFrame(
+            [[
+                air_temp,
+                process_temp,
+                rpm,
+                torque,
+                tool_wear
+            ]],
+            columns=[
+                "Air temperature [K]",
+                "Process temperature [K]",
+                "Rotational speed [rpm]",
+                "Torque [Nm]",
+                "Tool wear [min]"
+            ]
         )
 
-    with col2:
-        st.metric(
-            "Machine Status",
-            "Failure Risk" if prediction == 1 else "Normal"
-        )
+        # Select RFE-selected features
+        input_selected = input_data[selected_features]
 
-    # --------------------------------------
-    # 6. Display Risk Status
-    # --------------------------------------
+        # Predict machine failure
+        prediction = model.predict(input_selected)[0]
 
-    if prediction == 1:
+        # Calculate failure probability
+        classes = list(model.classes_)
+        failure_index = classes.index(1)
 
-        st.error(
-            "⚠️ Potential Machine Failure Detected!"
-        )
+        probability = model.predict_proba(
+            input_selected
+        )[0][failure_index]
 
-        st.warning(
-            "Recommend inspecting the machine "
-            "and scheduling maintenance."
-        )
+        failure_percentage = probability * 100
 
-    else:
+        # ----------------------------------
+        # 6. Prediction Results
+        # ----------------------------------
 
-        st.success(
-            "✅ Machine is predicted to operate normally."
-        )
+        st.subheader("Prediction Results")
 
-    # --------------------------------------
-    # 7. Display Input Summary
-    # --------------------------------------
+        col1, col2 = st.columns(2)
 
-    with st.expander("View Machine Parameters"):
+        with col1:
 
-        st.dataframe(
-            input_data,
-            use_container_width=True
-        )
+            st.metric(
+                "Failure Probability",
+                f"{failure_percentage:.2f}%"
+            )
+
+        with col2:
+
+            st.metric(
+                "Machine Status",
+                "Failure Risk" if prediction == 1 else "Normal"
+            )
+
+        # ----------------------------------
+        # 7. Machine Health Status
+        # ----------------------------------
+
+        if prediction == 1:
+
+            st.error(
+                "⚠️ Potential Machine Failure Detected!"
+            )
+
+            st.warning(
+                "Recommend inspecting the machine "
+                "and scheduling maintenance."
+            )
+
+        else:
+
+            st.success(
+                "✅ Machine is predicted to operate normally."
+            )
+
+        # ----------------------------------
+        # 8. Display Machine Parameters
+        # ----------------------------------
+
+        with st.expander("View Machine Parameters"):
+
+            st.dataframe(
+                input_data,
+                use_container_width=True
+            )
+
+        # Display selected features
+
+        with st.expander("View RFE Selected Features"):
+
+            st.write(selected_features)
+
+    except Exception as e:
+
+        st.error(f"Prediction Error: {e}")
+
+
+# ------------------------------------------
+# 9. Footer
+# ------------------------------------------
 
 st.divider()
 
-# ------------------------------------------
-# 8. Footer
-# ------------------------------------------
-
 st.caption(
     "Predictive Maintenance AI | "
-    "Machine Learning | Python | Streamlit"
+    "XGBoost | RFE | Python | Streamlit"
 )
