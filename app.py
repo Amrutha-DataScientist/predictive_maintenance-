@@ -1,19 +1,22 @@
 
-# ==========================================
+# =========================================================
 # PREDICTIVE MAINTENANCE AI
 # Machine Failure Prediction Application
 # XGBoost + RFE + Streamlit
-# ==========================================
+# =========================================================
+
+# 1. IMPORT LIBRARIES
 
 import streamlit as st
 import pandas as pd
+import numpy as np
 import joblib
 import os
-import numpy as np
 
-# ------------------------------------------
-# 1. Page Configuration
-# ------------------------------------------
+
+# =========================================================
+# 2. PAGE CONFIGURATION
+# =========================================================
 
 st.set_page_config(
     page_title="Predictive Maintenance AI",
@@ -21,9 +24,10 @@ st.set_page_config(
     layout="wide"
 )
 
-# ------------------------------------------
-# 2. Load Trained XGBoost Model
-# ------------------------------------------
+
+# =========================================================
+# 3. LOAD TRAINED MODEL
+# =========================================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -32,32 +36,40 @@ MODEL_PATH = os.path.join(
     "machine_failure_model.pkl"
 )
 
+
 @st.cache_resource
 def load_model():
 
     if not os.path.exists(MODEL_PATH):
         raise FileNotFoundError(
-            f"Model file not found: {MODEL_PATH}"
+            "machine_failure_model.pkl not found. "
+            "Please upload the trained model file."
         )
 
     package = joblib.load(MODEL_PATH)
 
     model = package["model"]
-    selected_features = package["selected_features"]
+
+    selected_features = list(
+        package["selected_features"]
+    )
 
     return model, selected_features
 
 
 try:
+
     model, selected_features = load_model()
+
 except Exception as e:
+
     st.error(f"Model Loading Error: {e}")
     st.stop()
 
 
-# ------------------------------------------
-# 3. Application Header
-# ------------------------------------------
+# =========================================================
+# 4. APPLICATION HEADER
+# =========================================================
 
 st.title("⚙️ Predictive Maintenance AI")
 
@@ -66,20 +78,25 @@ st.markdown(
 )
 
 st.write(
-    "Monitor machine parameters and predict potential "
-    "equipment failures using XGBoost Machine Learning."
+    """
+    An AI-powered predictive maintenance application
+    that analyzes machine operating conditions and
+    predicts potential equipment failures using
+    XGBoost Machine Learning.
+    """
 )
 
 st.divider()
 
 
-# ------------------------------------------
-# 4. Machine Parameters
-# ------------------------------------------
+# =========================================================
+# 5. MACHINE PARAMETERS INPUT
+# =========================================================
 
 st.subheader("🔧 Enter Machine Parameters")
 
 col1, col2 = st.columns(2)
+
 
 with col1:
 
@@ -106,6 +123,7 @@ with col1:
         value=1500
     )
 
+
 with col2:
 
     torque = st.number_input(
@@ -123,12 +141,13 @@ with col2:
         value=100
     )
 
+
 st.divider()
 
 
-# ------------------------------------------
-# 5. Machine Failure Prediction
-# ------------------------------------------
+# =========================================================
+# 6. FEATURE ENGINEERING
+# =========================================================
 
 if st.button(
     "🔍 Predict Machine Failure",
@@ -137,53 +156,94 @@ if st.button(
 
     try:
 
-        # Feature Engineering
-        # Must match training notebook calculations
+        # Calculate engineered features
+        # These formulas must match model training.
 
-        temperature_difference = process_temp - air_temp
+        temperature_difference = (
+            process_temp - air_temp
+        )
 
-        power = (2 * np.pi * rpm * torque) / 60
+        power = (
+            2 * np.pi * rpm * torque
+        ) / 60
 
-        # Prepare input with exact model feature names
+
+        # Create DataFrame using exact training names
 
         input_data = pd.DataFrame([{
-            "Rotational speed [rpm]": rpm,
-            "Torque [Nm]": torque,
-            "Tool wear [min]": tool_wear,
-            "Temperature_Difference": temperature_difference,
+
+            "Rotational speed rpm": rpm,
+
+            "Torque Nm": torque,
+
+            "Tool wear min": tool_wear,
+
+            "Temperature_Difference": (
+                temperature_difference
+            ),
+
             "Power": power
+
         }])
 
-        # Check missing model features
+
+        # =================================================
+        # 7. VALIDATE MODEL FEATURES
+        # =================================================
 
         missing_features = [
-            feature for feature in selected_features
+
+            feature
+
+            for feature in selected_features
+
             if feature not in input_data.columns
+
         ]
 
+
         if missing_features:
+
             raise ValueError(
                 f"Missing model features: {missing_features}"
             )
 
-        # Arrange columns in training order
 
-        input_selected = input_data[selected_features]
+        # Arrange input columns in training order
 
-        # ----------------------------------
-        # 6. Model Prediction
-        # ----------------------------------
+        input_selected = input_data[
+            selected_features
+        ]
 
-        prediction = model.predict(input_selected)[0]
 
-        # Failure probability
+        # =================================================
+        # 8. MACHINE FAILURE PREDICTION
+        # =================================================
+
+        prediction = model.predict(
+            input_selected
+        )[0]
+
+
+        # Calculate failure probability
+
+        if not hasattr(model, "predict_proba"):
+
+            raise ValueError(
+                "The trained model does not support "
+                "predict_proba()."
+            )
+
 
         classes = list(model.classes_)
 
         if 1 not in classes:
+
             raise ValueError(
-                "Failure class 1 was not found in model.classes_."
+                "Failure class 1 was not found "
+                "in the trained model."
             )
+
 
         failure_index = classes.index(1)
 
@@ -191,33 +251,47 @@ if st.button(
             input_selected
         )[0][failure_index]
 
+
         failure_percentage = probability * 100
 
-        # ----------------------------------
-        # 7. Prediction Results
-        # ----------------------------------
+        normal_percentage = (
+            1 - probability
+        ) * 100
+
+
+        # =================================================
+        # 9. DISPLAY PREDICTION RESULTS
+        # =================================================
 
         st.subheader("📊 Prediction Results")
 
+
         col1, col2 = st.columns(2)
+
 
         with col1:
 
             st.metric(
-                "Failure Probability",
-                f"{failure_percentage:.2f}%"
+                label="Failure Probability",
+                value=f"{failure_percentage:.2f}%"
             )
+
 
         with col2:
 
             st.metric(
-                "Machine Status",
-                "Failure Risk" if prediction == 1 else "Normal"
+                label="Machine Status",
+                value=(
+                    "Failure Risk"
+                    if prediction == 1
+                    else "Normal"
+                )
             )
 
-        # ----------------------------------
-        # 8. Machine Health Status
-        # ----------------------------------
+
+        # =================================================
+        # 10. MACHINE HEALTH STATUS
+        # =================================================
 
         if prediction == 1:
 
@@ -226,8 +300,14 @@ if st.button(
             )
 
             st.warning(
-                "Recommend inspecting the machine "
-                "and scheduling maintenance."
+                """
+                Maintenance Recommendation:
+
+                - Inspect machine components.
+                - Check torque and rotational speed.
+                - Examine tool wear.
+                - Schedule preventive maintenance.
+                """
             )
 
         else:
@@ -236,43 +316,99 @@ if st.button(
                 "✅ Machine is predicted to operate normally."
             )
 
-        # ----------------------------------
-        # 9. Machine Parameters
-        # ----------------------------------
+
+        # =================================================
+        # 11. PROBABILITY ANALYSIS
+        # =================================================
+
+        st.subheader("📈 Failure Probability Analysis")
+
+        probability_data = pd.DataFrame({
+
+            "Machine Condition": [
+                "Normal",
+                "Failure"
+            ],
+
+            "Probability (%)": [
+                normal_percentage,
+                failure_percentage
+            ]
+
+        })
+
+        st.bar_chart(
+            probability_data.set_index(
+                "Machine Condition"
+            )
+        )
+
+
+        # =================================================
+        # 12. MACHINE PARAMETER ANALYSIS
+        # =================================================
 
         st.subheader("⚙️ Machine Parameter Analysis")
 
+
         display_data = pd.DataFrame({
+
             "Parameter": [
+
                 "Air Temperature",
+
                 "Process Temperature",
+
                 "Rotational Speed",
+
                 "Torque",
+
                 "Tool Wear",
+
                 "Temperature Difference",
+
                 "Power"
+
             ],
 
             "Value": [
+
                 air_temp,
+
                 process_temp,
+
                 rpm,
+
                 torque,
+
                 tool_wear,
-                temperature_difference,
+
+                round(temperature_difference, 2),
+
                 round(power, 2)
+
             ],
 
             "Unit": [
+
                 "K",
+
                 "K",
+
                 "rpm",
+
                 "Nm",
-                "minutes",
+
+                "Minutes",
+
                 "K",
+
                 "Watts"
+
             ]
+
         })
+
 
         st.dataframe(
             display_data,
@@ -280,25 +416,37 @@ if st.button(
             hide_index=True
         )
 
-        # ----------------------------------
-        # 10. RFE Selected Features
-        # ----------------------------------
 
-        with st.expander("View RFE Selected Features"):
+        # =================================================
+        # 13. RFE SELECTED FEATURES
+        # =================================================
 
-            st.write(selected_features)
+        with st.expander(
+            "View RFE Selected Features"
+        ):
 
             st.write(
-                "These are the features used by the trained model."
+                selected_features
             )
 
-        # ----------------------------------
-        # 11. Prediction Details
-        # ----------------------------------
+            st.caption(
+                "Features selected during model training "
+                "using Recursive Feature Elimination."
+            )
 
-        with st.expander("View Model Prediction Details"):
 
-            st.write("Predicted Class:", prediction)
+        # =================================================
+        # 14. MODEL PREDICTION DETAILS
+        # =================================================
+
+        with st.expander(
+            "View Model Prediction Details"
+        ):
+
+            st.write(
+                "Predicted Class:",
+                prediction
+            )
 
             st.write(
                 "Failure Probability:",
@@ -307,23 +455,56 @@ if st.button(
 
             st.write(
                 "Normal Probability:",
-                f"{(1 - probability) * 100:.2f}%"
+                f"{normal_percentage:.2f}%"
             )
+
+            st.write(
+                "Model Features:",
+                selected_features
+            )
+
+
+        # =================================================
+        # 15. DEBUG INFORMATION
+        # =================================================
+
+        with st.expander(
+            "Developer: Input Feature Validation"
+        ):
+
+            st.write(
+                "Input Data:"
+            )
+
+            st.dataframe(input_data)
+
+            st.write(
+                "Selected Model Input:"
+            )
+
+            st.dataframe(input_selected)
+
 
     except Exception as e:
 
-        st.error(f"Prediction Error: {e}")
+        st.error(
+            f"Prediction Error: {e}"
+        )
 
 
-# ------------------------------------------
-# 12. Footer
-# ------------------------------------------
+# =========================================================
+# 16. FOOTER
+# =========================================================
 
 st.divider()
 
 st.caption(
-    "Predictive Maintenance AI | "
-    "XGBoost | RFE | Python | Streamlit"
+    """
+    Predictive Maintenance AI |
+    XGBoost | RFE | Python | Streamlit |
+    Machine Learning
+    """
 )
+
 
 
