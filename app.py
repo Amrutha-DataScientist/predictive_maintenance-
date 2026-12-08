@@ -2,8 +2,9 @@
 # =========================================================
 # PREDICTIVE MAINTENANCE AI
 # Machine Failure Prediction Application
-# XGBoost + RFE + Streamlit
+# XGBoost + RFE + Streamlit + Dynatrace OpenTelemetry
 # =========================================================
+
 
 # 1. IMPORT LIBRARIES
 
@@ -12,6 +13,9 @@ import pandas as pd
 import numpy as np
 import joblib
 import os
+
+# Dynatrace OpenTelemetry integration
+from telemetry import record_prediction
 
 
 # =========================================================
@@ -42,8 +46,7 @@ def load_model():
 
     if not os.path.exists(MODEL_PATH):
         raise FileNotFoundError(
-            "machine_failure_model.pkl not found. "
-            "Please upload the trained model file."
+            "machine_failure_model.pkl not found."
         )
 
     package = joblib.load(MODEL_PATH)
@@ -146,7 +149,7 @@ st.divider()
 
 
 # =========================================================
-# 6. FEATURE ENGINEERING
+# 6. PREDICTION BUTTON
 # =========================================================
 
 if st.button(
@@ -156,8 +159,9 @@ if st.button(
 
     try:
 
-        # Calculate engineered features
-        # These formulas must match model training.
+        # -----------------------------------------------
+        # FEATURE ENGINEERING
+        # -----------------------------------------------
 
         temperature_difference = (
             process_temp - air_temp
@@ -168,7 +172,9 @@ if st.button(
         ) / 60
 
 
-        # Create DataFrame using exact training names
+        # -----------------------------------------------
+        # CREATE INPUT DATAFRAME
+        # -----------------------------------------------
 
         input_data = pd.DataFrame([{
 
@@ -187,9 +193,9 @@ if st.button(
         }])
 
 
-        # =================================================
-        # 7. VALIDATE MODEL FEATURES
-        # =================================================
+        # -----------------------------------------------
+        # VALIDATE FEATURES
+        # -----------------------------------------------
 
         missing_features = [
 
@@ -201,7 +207,6 @@ if st.button(
 
         ]
 
-
         if missing_features:
 
             raise ValueError(
@@ -209,7 +214,7 @@ if st.button(
             )
 
 
-        # Arrange input columns in training order
+        # Arrange features in training order
 
         input_selected = input_data[
             selected_features
@@ -217,7 +222,7 @@ if st.button(
 
 
         # =================================================
-        # 8. MACHINE FAILURE PREDICTION
+        # 7. MACHINE FAILURE PREDICTION
         # =================================================
 
         prediction = model.predict(
@@ -225,13 +230,14 @@ if st.button(
         )[0]
 
 
-        # Calculate failure probability
+        # -----------------------------------------------
+        # FAILURE PROBABILITY
+        # -----------------------------------------------
 
         if not hasattr(model, "predict_proba"):
 
             raise ValueError(
-                "The trained model does not support "
-                "predict_proba()."
+                "Model does not support predict_proba()."
             )
 
 
@@ -240,8 +246,7 @@ if st.button(
         if 1 not in classes:
 
             raise ValueError(
-                "Failure class 1 was not found "
-                "in the trained model."
+                "Failure class 1 not found in model."
             )
 
 
@@ -260,11 +265,22 @@ if st.button(
 
 
         # =================================================
+        # 8. DYNATRACE METRICS RECORDING
+        # =================================================
+
+        # Record one prediction for every button click.
+        # Class 1 represents machine failure.
+
+        record_prediction(
+            is_failure=int(prediction) == 1
+        )
+
+
+        # =================================================
         # 9. DISPLAY PREDICTION RESULTS
         # =================================================
 
         st.subheader("📊 Prediction Results")
-
 
         col1, col2 = st.columns(2)
 
@@ -318,7 +334,7 @@ if st.button(
 
 
         # =================================================
-        # 11. PROBABILITY ANALYSIS
+        # 11. FAILURE PROBABILITY ANALYSIS
         # =================================================
 
         st.subheader("📈 Failure Probability Analysis")
@@ -349,7 +365,6 @@ if st.button(
         # =================================================
 
         st.subheader("⚙️ Machine Parameter Analysis")
-
 
         display_data = pd.DataFrame({
 
@@ -408,6 +423,47 @@ if st.button(
             ]
 
         })
+
+        st.dataframe(
+            display_data,
+            use_container_width=True,
+            hide_index=True
+        )
+
+
+        # =================================================
+        # 13. PREDICTION SUMMARY
+        # =================================================
+
+        st.divider()
+
+        st.subheader("📋 Prediction Summary")
+
+        st.write(
+            f"**Predicted Class:** {int(prediction)}"
+        )
+
+        st.write(
+            f"**Failure Probability:** "
+            f"{failure_percentage:.2f}%"
+        )
+
+        st.write(
+            f"**Normal Probability:** "
+            f"{normal_percentage:.2f}%"
+        )
+
+        st.caption(
+            "Prediction metrics are sent to Dynatrace "
+            "through OpenTelemetry when telemetry is configured."
+        )
+
+
+    except Exception as e:
+
+        st.error(
+            f"Prediction Error: {e}"
+        )
 
 
         st.dataframe(
