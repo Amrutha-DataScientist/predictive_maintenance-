@@ -17,7 +17,7 @@ import os
 # Dynatrace OpenTelemetry integration
 from telemetry import record_prediction
 
-
+print("TELEMETRY MODULE IMPORTED SUCCESSFULLY")
 # =========================================================
 # 2. PAGE CONFIGURATION
 # =========================================================
