@@ -1,10 +1,12 @@
+
 streamlit
 pandas
 numpy
 joblib
 scikit-learn
 xgboost
+requests
+
 opentelemetry-api
 opentelemetry-sdk
-opentelemetry-exporter-otlp
-requests
+opentelemetry-exporter-otlp-proto-http
