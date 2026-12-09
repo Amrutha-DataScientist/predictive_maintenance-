@@ -1,12 +1,9 @@
 
 # =========================================================
 # PREDICTIVE MAINTENANCE AI
-# Machine Failure Prediction Application
 # XGBoost + RFE + Streamlit + Dynatrace OpenTelemetry
+# Maintenance Risk Classification & Alert Dashboard
 # =========================================================
-
-
-# 1. IMPORT LIBRARIES
 
 import streamlit as st
 import pandas as pd
@@ -14,12 +11,11 @@ import numpy as np
 import joblib
 import os
 
-# Dynatrace OpenTelemetry integration
 from telemetry import record_prediction
 
-print("TELEMETRY MODULE IMPORTED SUCCESSFULLY")
+
 # =========================================================
-# 2. PAGE CONFIGURATION
+# 1. PAGE CONFIGURATION
 # =========================================================
 
 st.set_page_config(
@@ -30,7 +26,7 @@ st.set_page_config(
 
 
 # =========================================================
-# 3. LOAD TRAINED MODEL
+# 2. CONFIGURATION
 # =========================================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +36,13 @@ MODEL_PATH = os.path.join(
     "machine_failure_model.pkl"
 )
 
+# Temporary threshold until XGBoost validation is complete
+FAILURE_THRESHOLD = 0.50
+
+
+# =========================================================
+# 3. LOAD MODEL
+# =========================================================
 
 @st.cache_resource
 def load_model():
@@ -71,7 +74,77 @@ except Exception as e:
 
 
 # =========================================================
-# 4. APPLICATION HEADER
+# 4. MAINTENANCE RISK CLASSIFICATION
+# =========================================================
+
+def maintenance_status(probability):
+
+    if probability < 0.10:
+        return "NORMAL"
+
+    elif probability < 0.20:
+        return "LOW RISK"
+
+    elif probability < 0.40:
+        return "MODERATE RISK"
+
+    elif probability < 0.70:
+        return "HIGH RISK"
+
+    else:
+        return "CRITICAL"
+
+
+# =========================================================
+# 5. MAINTENANCE RECOMMENDATIONS
+# =========================================================
+
+def maintenance_recommendation(risk):
+
+    recommendations = {
+
+        "NORMAL":
+            "Machine operating normally. Continue routine monitoring.",
+
+        "LOW RISK":
+            "Monitor machine condition regularly.",
+
+        "MODERATE RISK":
+            "Schedule preventive maintenance inspection.",
+
+        "HIGH RISK":
+            "Prioritize machine inspection and maintenance.",
+
+        "CRITICAL":
+            "Urgent assessment required. Follow machine safety procedures."
+    }
+
+    return recommendations.get(
+        risk,
+        "Review machine condition."
+    )
+
+
+def alert_status(risk):
+
+    alerts = {
+
+        "NORMAL": "NO ALERT",
+
+        "LOW RISK": "MONITORING NOTICE",
+
+        "MODERATE RISK": "MAINTENANCE ALERT",
+
+        "HIGH RISK": "HIGH PRIORITY ALERT",
+
+        "CRITICAL": "URGENT ALERT"
+    }
+
+    return alerts.get(risk, "UNKNOWN")
+
+
+# =========================================================
+# 6. APPLICATION HEADER
 # =========================================================
 
 st.title("⚙️ Predictive Maintenance AI")
@@ -82,10 +155,10 @@ st.markdown(
 
 st.write(
     """
-    An AI-powered predictive maintenance application
-    that analyzes machine operating conditions and
-    predicts potential equipment failures using
-    XGBoost Machine Learning.
+    An AI-powered application that analyzes machine
+    operating conditions, estimates failure probability,
+    classifies maintenance risk and generates alerts
+    using XGBoost Machine Learning.
     """
 )
 
@@ -93,13 +166,12 @@ st.divider()
 
 
 # =========================================================
-# 5. MACHINE PARAMETERS INPUT
+# 7. MACHINE PARAMETERS
 # =========================================================
 
-st.subheader("🔧 Enter Machine Parameters")
+st.subheader("🔧 Machine Operating Parameters")
 
 col1, col2 = st.columns(2)
-
 
 with col1:
 
@@ -126,7 +198,6 @@ with col1:
         value=1500
     )
 
-
 with col2:
 
     torque = st.number_input(
@@ -149,7 +220,7 @@ st.divider()
 
 
 # =========================================================
-# 6. PREDICTION BUTTON
+# 8. PREDICTION
 # =========================================================
 
 if st.button(
@@ -173,7 +244,7 @@ if st.button(
 
 
         # -----------------------------------------------
-        # CREATE INPUT DATAFRAME
+        # INPUT DATAFRAME
         # -----------------------------------------------
 
         input_data = pd.DataFrame([{
@@ -184,9 +255,8 @@ if st.button(
 
             "Tool wear min": tool_wear,
 
-            "Temperature_Difference": (
-                temperature_difference
-            ),
+            "Temperature_Difference":
+                temperature_difference,
 
             "Power": power
 
@@ -194,17 +264,13 @@ if st.button(
 
 
         # -----------------------------------------------
-        # VALIDATE FEATURES
+        # FEATURE VALIDATION
         # -----------------------------------------------
 
         missing_features = [
-
             feature
-
             for feature in selected_features
-
             if feature not in input_data.columns
-
         ]
 
         if missing_features:
@@ -213,33 +279,20 @@ if st.button(
                 f"Missing model features: {missing_features}"
             )
 
-
-        # Arrange features in training order
-
         input_selected = input_data[
             selected_features
         ]
 
 
         # =================================================
-        # 7. MACHINE FAILURE PREDICTION
+        # 9. FAILURE PROBABILITY
         # =================================================
-
-        prediction = model.predict(
-            input_selected
-        )[0]
-
-
-        # -----------------------------------------------
-        # FAILURE PROBABILITY
-        # -----------------------------------------------
 
         if not hasattr(model, "predict_proba"):
 
             raise ValueError(
                 "Model does not support predict_proba()."
             )
-
 
         classes = list(model.classes_)
 
@@ -249,13 +302,11 @@ if st.button(
                 "Failure class 1 not found in model."
             )
 
-
         failure_index = classes.index(1)
 
         probability = model.predict_proba(
             input_selected
         )[0][failure_index]
-
 
         failure_percentage = probability * 100
 
@@ -265,83 +316,123 @@ if st.button(
 
 
         # =================================================
-        # 8. DYNATRACE METRICS RECORDING
+        # 10. FAILURE CLASSIFICATION
         # =================================================
 
-        # Record one prediction for every button click.
-        # Class 1 represents machine failure.
-
-        record_prediction(
-            is_failure=int(prediction) == 1
+        prediction = int(
+            probability >= FAILURE_THRESHOLD
         )
 
+        risk = maintenance_status(probability)
+
+        recommendation = maintenance_recommendation(
+            risk
+        )
+
+        alert = alert_status(risk)
+
 
         # =================================================
-        # 9. DISPLAY PREDICTION RESULTS
+        # 11. DYNATRACE TELEMETRY
         # =================================================
 
-        st.subheader("📊 Prediction Results")
+        try:
 
-        col1, col2 = st.columns(2)
+            record_prediction(
+                is_failure=prediction == 1
+            )
 
+        except Exception as telemetry_error:
+
+            st.warning(
+                f"Telemetry recording issue: {telemetry_error}"
+            )
+
+
+        # =================================================
+        # 12. PREDICTION DASHBOARD
+        # =================================================
+
+        st.divider()
+
+        st.subheader("📊 Machine Prediction Dashboard")
+
+        col1, col2, col3 = st.columns(3)
 
         with col1:
 
             st.metric(
-                label="Failure Probability",
-                value=f"{failure_percentage:.2f}%"
+                "Failure Probability",
+                f"{failure_percentage:.2f}%"
             )
-
 
         with col2:
 
             st.metric(
-                label="Machine Status",
-                value=(
-                    "Failure Risk"
-                    if prediction == 1
-                    else "Normal"
-                )
+                "Maintenance Risk",
+                risk
+            )
+
+        with col3:
+
+            st.metric(
+                "Prediction Status",
+                "FAILURE RISK" if prediction == 1 else "NORMAL"
             )
 
 
         # =================================================
-        # 10. MACHINE HEALTH STATUS
+        # 13. RISK ALERT
         # =================================================
 
-        if prediction == 1:
+        st.subheader("🚨 Maintenance Alert")
+
+        if risk == "CRITICAL":
 
             st.error(
-                "⚠️ Potential Machine Failure Detected!"
+                f"🔴 {alert}"
             )
 
-            st.warning(
-                """
-                Maintenance Recommendation:
+        elif risk == "HIGH RISK":
 
-                - Inspect machine components.
-                - Check torque and rotational speed.
-                - Examine tool wear.
-                - Schedule preventive maintenance.
-                """
+            st.error(
+                f"🟠 {alert}"
+            )
+
+        elif risk == "MODERATE RISK":
+
+            st.warning(
+                f"🟡 {alert}"
+            )
+
+        elif risk == "LOW RISK":
+
+            st.info(
+                f"🔵 {alert}"
             )
 
         else:
 
             st.success(
-                "✅ Machine is predicted to operate normally."
+                f"🟢 {alert}"
             )
+
+        st.write(
+            "**Maintenance Recommendation:**"
+        )
+
+        st.info(recommendation)
 
 
         # =================================================
-        # 11. FAILURE PROBABILITY ANALYSIS
+        # 14. PROBABILITY VISUALIZATION
         # =================================================
 
         st.subheader("📈 Failure Probability Analysis")
 
         probability_data = pd.DataFrame({
 
-            "Machine Condition": [
+            "Condition": [
                 "Normal",
                 "Failure"
             ],
@@ -354,14 +445,12 @@ if st.button(
         })
 
         st.bar_chart(
-            probability_data.set_index(
-                "Machine Condition"
-            )
+            probability_data.set_index("Condition")
         )
 
 
         # =================================================
-        # 12. MACHINE PARAMETER ANALYSIS
+        # 15. MACHINE PARAMETER ANALYSIS
         # =================================================
 
         st.subheader("⚙️ Machine Parameter Analysis")
@@ -369,57 +458,33 @@ if st.button(
         display_data = pd.DataFrame({
 
             "Parameter": [
-
                 "Air Temperature",
-
                 "Process Temperature",
-
                 "Rotational Speed",
-
                 "Torque",
-
                 "Tool Wear",
-
                 "Temperature Difference",
-
                 "Power"
-
             ],
 
             "Value": [
-
                 air_temp,
-
                 process_temp,
-
                 rpm,
-
                 torque,
-
                 tool_wear,
-
                 round(temperature_difference, 2),
-
                 round(power, 2)
-
             ],
 
             "Unit": [
-
                 "K",
-
                 "K",
-
                 "rpm",
-
                 "Nm",
-
                 "Minutes",
-
                 "K",
-
                 "Watts"
-
             ]
 
         })
@@ -432,113 +497,99 @@ if st.button(
 
 
         # =================================================
-        # 13. PREDICTION SUMMARY
+        # 16. PREDICTION SUMMARY
         # =================================================
 
         st.divider()
 
         st.subheader("📋 Prediction Summary")
 
-        st.write(
-            f"**Predicted Class:** {int(prediction)}"
-        )
+        summary = pd.DataFrame({
 
-        st.write(
-            f"**Failure Probability:** "
-            f"{failure_percentage:.2f}%"
-        )
+            "Metric": [
+                "Predicted Class",
+                "Failure Probability",
+                "Normal Probability",
+                "Maintenance Risk",
+                "Alert",
+                "Threshold"
+            ],
 
-        st.write(
-            f"**Normal Probability:** "
-            f"{normal_percentage:.2f}%"
-        )
+            "Result": [
+                prediction,
+                f"{failure_percentage:.2f}%",
+                f"{normal_percentage:.2f}%",
+                risk,
+                alert,
+                FAILURE_THRESHOLD
+            ]
 
-        st.caption(
-            "Prediction metrics are sent to Dynatrace "
-            "through OpenTelemetry when telemetry is configured."
-        )
-
-
-    except Exception as e:
-
-        st.error(
-            f"Prediction Error: {e}"
-        )
-
+        })
 
         st.dataframe(
-            display_data,
+            summary,
             use_container_width=True,
             hide_index=True
         )
 
 
         # =================================================
-        # 13. RFE SELECTED FEATURES
+        # 17. DOWNLOAD REPORT
         # =================================================
 
-        with st.expander(
-            "View RFE Selected Features"
-        ):
+        report = pd.DataFrame({
 
-            st.write(
-                selected_features
-            )
+            "Failure Probability (%)": [
+                round(failure_percentage, 2)
+            ],
 
-            st.caption(
-                "Features selected during model training "
-                "using Recursive Feature Elimination."
-            )
-
-
-        # =================================================
-        # 14. MODEL PREDICTION DETAILS
-        # =================================================
-
-        with st.expander(
-            "View Model Prediction Details"
-        ):
-
-            st.write(
-                "Predicted Class:",
+            "Predicted Failure": [
                 prediction
-            )
+            ],
 
-            st.write(
-                "Failure Probability:",
-                f"{failure_percentage:.2f}%"
-            )
+            "Maintenance Risk": [
+                risk
+            ],
 
-            st.write(
-                "Normal Probability:",
-                f"{normal_percentage:.2f}%"
-            )
+            "Alert": [
+                alert
+            ],
 
-            st.write(
-                "Model Features:",
-                selected_features
-            )
+            "Recommendation": [
+                recommendation
+            ]
+
+        })
+
+        st.download_button(
+            "📥 Download Prediction Report",
+            data=report.to_csv(index=False),
+            file_name="machine_maintenance_report.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
 
 
         # =================================================
-        # 15. DEBUG INFORMATION
+        # 18. MODEL INFORMATION
         # =================================================
 
-        with st.expander(
-            "Developer: Input Feature Validation"
-        ):
+        with st.expander("View RFE Selected Features"):
 
-            st.write(
-                "Input Data:"
+            st.write(selected_features)
+
+        with st.expander("View Model Input"):
+
+            st.dataframe(
+                input_selected,
+                use_container_width=True
             )
 
-            st.dataframe(input_data)
-
-            st.write(
-                "Selected Model Input:"
-            )
-
-            st.dataframe(input_selected)
+        st.caption(
+            "Predictions are estimates from the trained "
+            "XGBoost model. Risk bands are configurable "
+            "operational rules, not verified failure outcomes."
+        )
 
 
     except Exception as e:
@@ -549,7 +600,7 @@ if st.button(
 
 
 # =========================================================
-# 16. FOOTER
+# 19. FOOTER
 # =========================================================
 
 st.divider()
@@ -558,9 +609,8 @@ st.caption(
     """
     Predictive Maintenance AI |
     XGBoost | RFE | Python | Streamlit |
-    Machine Learning
+    OpenTelemetry | Dynatrace
     """
 )
-
 
 
