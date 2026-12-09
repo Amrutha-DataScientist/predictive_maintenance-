@@ -1,8 +1,8 @@
 
 # =========================================================
 # PREDICTIVE MAINTENANCE AI
-# XGBoost + RFE + Streamlit + Dynatrace OpenTelemetry
-# Maintenance Risk Classification & Alert Dashboard
+# XGBoost + RFE + Streamlit + Dynatrace + Resend
+# Machine Failure Prediction & Automatic Email Alerts
 # =========================================================
 
 import streamlit as st
@@ -13,6 +13,7 @@ import os
 
 from telemetry import record_prediction
 from email_alert import send_maintenance_alert
+
 
 # =========================================================
 # 1. PAGE CONFIGURATION
@@ -36,12 +37,13 @@ MODEL_PATH = os.path.join(
     "machine_failure_model.pkl"
 )
 
-# Temporary threshold until XGBoost validation is complete
 FAILURE_THRESHOLD = 0.50
+
+EMAIL_ALERT_RISKS = ["HIGH RISK", "CRITICAL"]
 
 
 # =========================================================
-# 3. LOAD MODEL
+# 3. LOAD TRAINED MODEL
 # =========================================================
 
 @st.cache_resource
@@ -74,7 +76,7 @@ except Exception as e:
 
 
 # =========================================================
-# 4. MAINTENANCE RISK CLASSIFICATION
+# 4. RISK CLASSIFICATION
 # =========================================================
 
 def maintenance_status(probability):
@@ -117,6 +119,7 @@ def maintenance_recommendation(risk):
 
         "CRITICAL":
             "Urgent assessment required. Follow machine safety procedures."
+
     }
 
     return recommendations.get(
@@ -124,6 +127,10 @@ def maintenance_recommendation(risk):
         "Review machine condition."
     )
 
+
+# =========================================================
+# 6. ALERT CLASSIFICATION
+# =========================================================
 
 def alert_status(risk):
 
@@ -138,13 +145,14 @@ def alert_status(risk):
         "HIGH RISK": "HIGH PRIORITY ALERT",
 
         "CRITICAL": "URGENT ALERT"
+
     }
 
     return alerts.get(risk, "UNKNOWN")
 
 
 # =========================================================
-# 6. APPLICATION HEADER
+# 7. APPLICATION HEADER
 # =========================================================
 
 st.title("⚙️ Predictive Maintenance AI")
@@ -156,9 +164,9 @@ st.markdown(
 st.write(
     """
     An AI-powered application that analyzes machine
-    operating conditions, estimates failure probability,
-    classifies maintenance risk and generates alerts
-    using XGBoost Machine Learning.
+    operating conditions, predicts failure probability,
+    classifies maintenance risk and generates
+    maintenance alerts using XGBoost.
     """
 )
 
@@ -166,7 +174,7 @@ st.divider()
 
 
 # =========================================================
-# 7. MACHINE PARAMETERS
+# 8. MACHINE PARAMETERS
 # =========================================================
 
 st.subheader("🔧 Machine Operating Parameters")
@@ -220,12 +228,12 @@ st.divider()
 
 
 # =========================================================
-# 8. PREDICTION
+# 9. PREDICTION BUTTON
 # =========================================================
 
 if st.button(
     "🔍 Predict Machine Failure",
-    use_container_width=True
+    width="stretch"
 ):
 
     try:
@@ -244,7 +252,7 @@ if st.button(
 
 
         # -----------------------------------------------
-        # INPUT DATAFRAME
+        # MODEL INPUT
         # -----------------------------------------------
 
         input_data = pd.DataFrame([{
@@ -285,7 +293,7 @@ if st.button(
 
 
         # =================================================
-        # 9. FAILURE PROBABILITY
+        # 10. FAILURE PROBABILITY
         # =================================================
 
         if not hasattr(model, "predict_proba"):
@@ -316,7 +324,7 @@ if st.button(
 
 
         # =================================================
-        # 10. FAILURE CLASSIFICATION
+        # 11. FAILURE PREDICTION
         # =================================================
 
         prediction = int(
@@ -333,7 +341,7 @@ if st.button(
 
 
         # =================================================
-        # 11. DYNATRACE TELEMETRY
+        # 12. DYNATRACE TELEMETRY
         # =================================================
 
         try:
@@ -345,12 +353,65 @@ if st.button(
         except Exception as telemetry_error:
 
             st.warning(
-                f"Telemetry recording issue: {telemetry_error}"
+                f"Telemetry issue: {telemetry_error}"
             )
 
 
         # =================================================
-        # 12. PREDICTION DASHBOARD
+        # 13. AUTOMATIC EMAIL ALERT
+        # =================================================
+
+        if "sent_alerts" not in st.session_state:
+            st.session_state.sent_alerts = set()
+
+        alert_signature = (
+            round(air_temp, 2),
+            round(process_temp, 2),
+            round(rpm, 2),
+            round(torque, 2),
+            round(tool_wear, 2),
+            risk
+        )
+
+        if risk in EMAIL_ALERT_RISKS:
+
+            if alert_signature not in st.session_state.sent_alerts:
+
+                try:
+
+                    email_result = send_maintenance_alert(
+                        probability=failure_percentage,
+                        risk=risk,
+                        recommendation=recommendation
+                    )
+
+                    st.session_state.sent_alerts.add(
+                        alert_signature
+                    )
+
+                    st.success(
+                        "Maintenance email sent successfully!"
+                    )
+
+                    st.caption(
+                        f"Email ID: {email_result.get('id', 'Accepted')}"
+                    )
+
+                except Exception as email_error:
+
+                    st.error(
+                        f"Email alert failed: {email_error}"
+                    )
+
+            else:
+
+                st.info(
+                    "Email alert already sent for these machine parameters in this session."
+                )
+
+
+        # =================================================
+        # 14. PREDICTION DASHBOARD
         # =================================================
 
         st.divider()
@@ -382,50 +443,38 @@ if st.button(
 
 
         # =================================================
-        # 13. RISK ALERT
+        # 15. MAINTENANCE ALERT
         # =================================================
 
         st.subheader("🚨 Maintenance Alert")
 
         if risk == "CRITICAL":
 
-            st.error(
-                f"🔴 {alert}"
-            )
+            st.error(f"🔴 {alert}")
 
         elif risk == "HIGH RISK":
 
-            st.error(
-                f"🟠 {alert}"
-            )
+            st.error(f"🟠 {alert}")
 
         elif risk == "MODERATE RISK":
 
-            st.warning(
-                f"🟡 {alert}"
-            )
+            st.warning(f"🟡 {alert}")
 
         elif risk == "LOW RISK":
 
-            st.info(
-                f"🔵 {alert}"
-            )
+            st.info(f"🔵 {alert}")
 
         else:
 
-            st.success(
-                f"🟢 {alert}"
-            )
+            st.success(f"🟢 {alert}")
 
-        st.write(
-            "**Maintenance Recommendation:**"
-        )
+        st.write("**Maintenance Recommendation:**")
 
         st.info(recommendation)
 
 
         # =================================================
-        # 14. PROBABILITY VISUALIZATION
+        # 16. PROBABILITY VISUALIZATION
         # =================================================
 
         st.subheader("📈 Failure Probability Analysis")
@@ -445,12 +494,13 @@ if st.button(
         })
 
         st.bar_chart(
-            probability_data.set_index("Condition")
+            probability_data.set_index("Condition"),
+            width="stretch"
         )
 
 
         # =================================================
-        # 15. MACHINE PARAMETER ANALYSIS
+        # 17. MACHINE PARAMETER ANALYSIS
         # =================================================
 
         st.subheader("⚙️ Machine Parameter Analysis")
@@ -491,13 +541,13 @@ if st.button(
 
         st.dataframe(
             display_data,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
 
         # =================================================
-        # 16. PREDICTION SUMMARY
+        # 18. PREDICTION SUMMARY
         # =================================================
 
         st.divider()
@@ -516,48 +566,50 @@ if st.button(
             ],
 
             "Result": [
-                prediction,
+                str(prediction),
                 f"{failure_percentage:.2f}%",
                 f"{normal_percentage:.2f}%",
                 risk,
                 alert,
-                FAILURE_THRESHOLD
+                f"{FAILURE_THRESHOLD:.2f}"
             ]
 
         })
 
         st.dataframe(
             summary,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
 
         # =================================================
-        # 17. DOWNLOAD REPORT
+        # 19. DOWNLOAD PREDICTION REPORT
         # =================================================
 
         report = pd.DataFrame({
+
+            "Air Temperature (K)": [air_temp],
+
+            "Process Temperature (K)": [process_temp],
+
+            "Rotational Speed (rpm)": [rpm],
+
+            "Torque (Nm)": [torque],
+
+            "Tool Wear (min)": [tool_wear],
 
             "Failure Probability (%)": [
                 round(failure_percentage, 2)
             ],
 
-            "Predicted Failure": [
-                prediction
-            ],
+            "Predicted Failure": [prediction],
 
-            "Maintenance Risk": [
-                risk
-            ],
+            "Maintenance Risk": [risk],
 
-            "Alert": [
-                alert
-            ],
+            "Alert": [alert],
 
-            "Recommendation": [
-                recommendation
-            ]
+            "Recommendation": [recommendation]
 
         })
 
@@ -566,29 +618,37 @@ if st.button(
             data=report.to_csv(index=False),
             file_name="machine_maintenance_report.csv",
             mime="text/csv",
-            use_container_width=True
+            width="stretch"
         )
 
 
         # =================================================
-        # 18. MODEL INFORMATION
+        # 20. MODEL INFORMATION
         # =================================================
 
-        with st.expander("View RFE Selected Features"):
+        with st.expander("View Model Information"):
 
-            st.write(selected_features)
+            st.write(
+                "Model type:",
+                type(model).__name__
+            )
+
+            st.write(
+                "Selected RFE features:",
+                selected_features
+            )
 
         with st.expander("View Model Input"):
 
             st.dataframe(
                 input_selected,
-                use_container_width=True
+                width="stretch"
             )
 
         st.caption(
             "Predictions are estimates from the trained "
-            "XGBoost model. Risk bands are configurable "
-            "operational rules, not verified failure outcomes."
+            "model. Risk bands are configurable operational "
+            "rules, not verified failure outcomes."
         )
 
 
@@ -600,7 +660,43 @@ if st.button(
 
 
 # =========================================================
-# 19. FOOTER
+# 21. EMAIL CONNECTION TEST
+# =========================================================
+
+st.divider()
+
+st.subheader("📧 Email Notification Test")
+
+if st.button("Send Test Email"):
+
+    try:
+
+        result = send_maintenance_alert(
+            probability=25.0,
+            risk="TEST ALERT",
+            recommendation=(
+                "This is a test email. "
+                "No machine failure is predicted."
+            )
+        )
+
+        st.success(
+            "Test email sent successfully!"
+        )
+
+        st.caption(
+            f"Email ID: {result.get('id', 'Accepted')}"
+        )
+
+    except Exception as e:
+
+        st.error(
+            f"Email test failed: {e}"
+        )
+
+
+# =========================================================
+# 22. FOOTER
 # =========================================================
 
 st.divider()
@@ -609,21 +705,7 @@ st.caption(
     """
     Predictive Maintenance AI |
     XGBoost | RFE | Python | Streamlit |
-    OpenTelemetry | Dynatrace
+    Resend Email API | OpenTelemetry | Dynatrace
     """
 )
 
-
-
-st.subheader("Email Notification Test")
-
-if st.button("Send Test Email"):
-    try:
-        result = send_maintenance_alert(
-            probability=25.0,
-            risk="TEST ALERT",
-            recommendation="This is a test email. No machine failure is predicted."
-        )
-        st.success(f"Test email sent! ID: {result.get('id', 'Accepted')}")
-    except Exception as e:
-        st.error(f"Email test failed: {e}")
