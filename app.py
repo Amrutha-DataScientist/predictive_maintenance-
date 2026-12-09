@@ -614,3 +614,33 @@ st.caption(
 )
 
 
+import os
+import smtplib
+from email.message import EmailMessage
+
+st.subheader("📧 Email Notification Test")
+
+if st.button("Send Test Email"):
+    try:
+        sender = os.getenv("ALERT_EMAIL")
+        password = os.getenv("ALERT_EMAIL_PASSWORD")
+        receiver = os.getenv("MAINTENANCE_EMAIL")
+        smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+
+        message = EmailMessage()
+        message["Subject"] = "Predictive Maintenance - Test Email"
+        message["From"] = sender
+        message["To"] = receiver
+        message.set_content(
+            "Your Predictive Maintenance email notification is working!"
+        )
+
+        with smtplib.SMTP_SSL(smtp_server, 465, timeout=20) as smtp:
+            smtp.login(sender, password)
+            smtp.send_message(message)
+
+        st.success("Test email sent successfully!")
+
+    except Exception as e:
+        st.error(f"Email test failed: {e}")
+
