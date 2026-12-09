@@ -615,32 +615,41 @@ st.caption(
 
 
 import os
-import smtplib
-from email.message import EmailMessage
+import requests
 
-st.subheader("📧 Email Notification Test")
+def send_maintenance_alert(probability, risk, recommendation):
 
-if st.button("Send Test Email"):
-    try:
-        sender = os.getenv("ALERT_EMAIL")
-        password = os.getenv("ALERT_EMAIL_PASSWORD")
-        receiver = os.getenv("MAINTENANCE_EMAIL")
-        smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+    api_key = os.getenv("RESEND_API_KEY")
+    receiver = os.getenv("MAINTENANCE_EMAIL")
+    sender = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev")
 
-        message = EmailMessage()
-        message["Subject"] = "Predictive Maintenance - Test Email"
-        message["From"] = sender
-        message["To"] = receiver
-        message.set_content(
-            "Your Predictive Maintenance email notification is working!"
-        )
+    if not api_key or not receiver:
+        raise ValueError("Resend environment variables are missing.")
 
-        with smtplib.SMTP_SSL(smtp_server, 465, timeout=20) as smtp:
-            smtp.login(sender, password)
-            smtp.send_message(message)
+    response = requests.post(
+        "https://api.resend.com/emails",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "from": sender,
+            "to": [receiver],
+            "subject": f"Machine Maintenance Alert - {risk}",
+            "text": f"""
+PREDICTIVE MAINTENANCE AI
 
-        st.success("Test email sent successfully!")
+Failure Probability: {probability:.2f}%
+Maintenance Risk: {risk}
 
-    except Exception as e:
-        st.error(f"Email test failed: {e}")
+Recommendation:
+{recommendation}
 
+Please inspect the machine.
+"""
+        },
+        timeout=20
+    )
+
+    response.raise_for_status()
+    return response.json()
