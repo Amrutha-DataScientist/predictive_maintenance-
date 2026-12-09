@@ -7,6 +7,10 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.sdk.metrics.export import AggregationTemporality
+from opentelemetry.sdk.metrics.view import (
+    ExplicitBucketHistogramAggregation
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -25,7 +29,14 @@ if endpoint and token:
     try:
         exporter = OTLPMetricExporter(
             endpoint=f"{endpoint.rstrip('/')}/v1/metrics",
-            headers={"Authorization": f"Api-Token {token}"}
+            headers={
+                "Authorization": f"Bearer {token}"
+            },
+            preferred_temporality={
+                __import__(
+                    "opentelemetry.sdk.metrics"
+                ).sdk.metrics.Counter: AggregationTemporality.DELTA
+            }
         )
 
         reader = PeriodicExportingMetricReader(
@@ -68,3 +79,4 @@ def record_prediction(is_failure):
 
     if is_failure and failures_counter is not None:
         failures_counter.add(1)
+
